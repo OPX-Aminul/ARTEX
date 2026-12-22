@@ -36,6 +36,8 @@ Then **close and reopen Termux**. On every new Termux session:
 1. Termux PostgreSQL starts in the background.
 2. Termux enters Ubuntu automatically.
 3. In Ubuntu, run `artex`. ARTEX starts and listens on `127.0.0.1:8787`.
+4. To leave Ubuntu, type `exit`. You return to the Termux shell; type `exit`
+   again to close the Termux session.
 
 Open <http://localhost:8787> in the phone browser.
 
@@ -107,6 +109,8 @@ Set these before `bash ~/ARTEX/termux/install.sh`:
 - Termux:
   - `$PREFIX/bin/artex` — launcher from a Termux shell;
   - `$PREFIX/bin/artex-db-start` — starts only Termux PostgreSQL;
+  - `$PREFIX/bin/artex-shell` — enters Ubuntu at login and reopens the Termux
+    shell when Ubuntu exits;
   - `$PREFIX/etc/profile.d/artex.sh` — auto-start on interactive Termux login;
   - `$PREFIX/etc/artex-termux.conf`, `$PREFIX/etc/artex-dbpass` (mode 0600),
     `$PREFIX/etc/artex-no-autologin` (optional flag file);
@@ -166,6 +170,11 @@ Does not work (Android/proot limits):
 
 ## Troubleshooting
 
+- **`exit` in Ubuntu closes the whole Termux session:** an old auto-start hook
+  is still in place. Inside Ubuntu run
+  `rm -f /data/data/com.termux/files/usr/etc/profile.d/artex.sh`, close Termux
+  and reopen it (you get a Termux shell), then run the install command again.
+  The new `artex-shell` helper reopens the Termux shell after Ubuntu exits.
 - **Termux does not enter Ubuntu automatically:** check that
   `$PREFIX/etc/profile.d/artex.sh` exists, that
   `$PREFIX/etc/artex-no-autologin` does not exist, and that you use bash. You

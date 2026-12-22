@@ -155,7 +155,8 @@ EOF
 chmod 644 "$CONF_DIR/artex-termux.conf"
 cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex"
 cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex-db-start"
-chmod 755 "$PREFIX/bin/artex" "$PREFIX/bin/artex-db-start"
+cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex-shell"
+chmod 755 "$PREFIX/bin/artex" "$PREFIX/bin/artex-db-start" "$PREFIX/bin/artex-shell"
 ok "launcher installed: $PREFIX/bin/artex"
 
 # ── Auto-start when Termux opens ─────────────────────────────────────────────
@@ -165,7 +166,8 @@ mkdir -p "$PREFIX/etc/profile.d"
 cat >"$PREFIX/etc/profile.d/artex.sh" <<'EOF'
 # ARTEX auto-start (installed by termux/install.sh).
 # Starts the Termux PostgreSQL database in the background and enters Ubuntu
-# automatically on an interactive Termux login.
+# automatically on an interactive Termux login. artex-shell opens a fresh
+# Termux shell when Ubuntu exits, so 'exit' in Ubuntu returns to Termux.
 # Stay in Termux: create $PREFIX/etc/artex-no-autologin or set ARTEX_NO_AUTOLOGIN=1.
 # Remove this file to disable the auto-start.
 case $- in
@@ -174,18 +176,14 @@ case $- in
 esac
 if [ -d /data/data/com.termux/files/usr ] && [ -n "${PREFIX:-}" ] &&
    [ -z "${ARTEX_IN_TERMUX_START:-}" ]; then
-  ARTEX_IN_TERMUX_START=1
   if [ -x "$PREFIX/bin/artex-db-start" ]; then
     "$PREFIX/bin/artex-db-start" </dev/null >/dev/null 2>&1 &
   fi
   if [ -z "${ARTEX_NO_AUTOLOGIN:-}" ] && [ ! -f "$PREFIX/etc/artex-no-autologin" ] &&
      command -v proot-distro >/dev/null 2>&1 &&
-     [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/${ARTEX_DISTRO:-ubuntu}" ]; then
-    if command -v termux-wake-lock >/dev/null 2>&1; then
-      termux-wake-lock >/dev/null 2>&1 || true
-    fi
-    printf '[artex] entering Ubuntu - run "artex" to start ARTEX\n'
-    ARTEX_IN_TERMUX_START=1 proot-distro login "${ARTEX_DISTRO:-ubuntu}"
+     [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/${ARTEX_DISTRO:-ubuntu}" ] &&
+     [ -x "$PREFIX/bin/artex-shell" ]; then
+    exec "$PREFIX/bin/artex-shell"
   fi
 fi
 EOF
@@ -196,4 +194,5 @@ echo "Close and reopen Termux (or run 'exit' if you are in Ubuntu)."
 echo "Termux now starts PostgreSQL and enters Ubuntu automatically."
 echo "Inside Ubuntu, run:"
 echo "  artex"
+echo "To leave Ubuntu: type 'exit' (returns to the Termux shell)."
 echo "Then open http://localhost:8787 in your phone browser."
