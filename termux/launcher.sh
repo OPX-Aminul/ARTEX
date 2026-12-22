@@ -14,19 +14,30 @@ CONF="/data/data/com.termux/files/usr/etc/artex-termux.conf"
 PREFIX="/data/data/com.termux/files/usr"
 PG_DIR="$PREFIX/var/lib/postgresql"
 PG_LOG="$PREFIX/tmp/artex-postgres.log"
+UBUNTU_ARTEX="$ARTEX_HOME/start-artex.sh"
 
 postgres_up() { pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; }
+
+# proot-distro puts Termux's $PREFIX/bin in the guest PATH (last), so inside
+# Ubuntu this file can be picked as 'artex'. Run ARTEX directly there: calling
+# proot-distro inside a proot session is refused.
+INSIDE_UBUNTU=0
+[ -x "$UBUNTU_ARTEX" ] && INSIDE_UBUNTU=1
 
 # Called by $PREFIX/etc/profile.d/artex.sh when Termux opens: start the
 # database quietly in the background and return.
 case "${0##*/}" in
   artex-db-start)
-    if [ "$ARTEX_DB_BACKEND" = "termux" ] && ! postgres_up; then
+    if [ "$INSIDE_UBUNTU" = 0 ] && [ "$ARTEX_DB_BACKEND" = "termux" ] && ! postgres_up; then
       pg_ctl -D "$PG_DIR" -l "$PG_LOG" -w start >/dev/null 2>&1 || true
     fi
     exit 0
     ;;
 esac
+
+if [ "$INSIDE_UBUNTU" = 1 ]; then
+  exec "$UBUNTU_ARTEX" "$@"
+fi
 
 if [ "$ARTEX_DB_BACKEND" = "termux" ] && ! postgres_up; then
   echo "[artex] starting Termux PostgreSQL ..."

@@ -170,6 +170,11 @@ Does not work (Android/proot limits):
   `$PREFIX/etc/profile.d/artex.sh` exists, that
   `$PREFIX/etc/artex-no-autologin` does not exist, and that you use bash. You
   can always run `proot-distro login ubuntu` by hand.
+- **`artex` inside Ubuntu prints "attempted to run proot-distro in a proot
+  session":** an old setup is calling the Termux launcher from inside Ubuntu.
+  Rerun the install command and reopen Termux; it adds `/usr/local/bin/artex`,
+  and the Termux launcher now runs `/opt/artex/start-artex.sh` directly when it
+  is started inside Ubuntu.
 - **`artex: command not found` inside Ubuntu:** rerun the install command; it
   recreates `/usr/local/bin/artex`.
 - **Termux PostgreSQL does not start:** read `$PREFIX/tmp/artex-postgres.log`.
