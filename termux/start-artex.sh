@@ -31,15 +31,15 @@ wait_for_postgres() {
   return 1
 }
 
-if ! pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; then
-  if [ "$ARTEX_DB_BACKEND" = "proot" ]; then
-    # proot has no systemd and emulates chown, so start PostgreSQL directly as
-    # the postgres user instead of through service/pg_ctlcluster.
+if [ "$ARTEX_DB_BACKEND" = "proot" ] && [ -n "$ARTEX_PG_BIN" ] && [ -n "$ARTEX_PG_DATA" ]; then
+  # proot has no systemd and emulates chown, so start PostgreSQL directly as
+  # the postgres user instead of through service/pg_ctlcluster.
+  if ! su -s /bin/sh postgres -c "$ARTEX_PG_BIN/pg_ctl -D $ARTEX_PG_DATA status" >/dev/null 2>&1; then
     echo "[artex] starting PostgreSQL inside Ubuntu ..."
-    if [ -n "$ARTEX_PG_BIN" ] && [ -n "$ARTEX_PG_DATA" ]; then
-      su -s /bin/sh postgres -c "exec $ARTEX_PG_BIN/pg_ctl -D $ARTEX_PG_DATA -l /tmp/artex-pg.log -w start" >/dev/null 2>&1 || true
-    fi
+    su -s /bin/sh postgres -c "exec $ARTEX_PG_BIN/pg_ctl -D $ARTEX_PG_DATA -l /tmp/artex-pg.log -w start" >/dev/null 2>&1 || true
   fi
+fi
+if ! pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; then
   if ! wait_for_postgres 20; then
     if [ "$ARTEX_DB_BACKEND" = "termux" ]; then
       echo "[artex] Termux PostgreSQL is not answering on 127.0.0.1:5432." >&2

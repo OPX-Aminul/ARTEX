@@ -49,7 +49,7 @@ esac
 # ── Ubuntu packages ──────────────────────────────────────────────────────────
 export DEBIAN_FRONTEND=noninteractive
 pkgs=(
-  bash ca-certificates curl dnsutils git iputils-ping jq netcat-openbsd
+  bash bind9-dnsutils ca-certificates curl git iputils-ping jq netcat-openbsd
   nmap openssh-client openssl perl postgresql-client procps python3 python3-pip
   tmux unzip whois xz-utils
 )
@@ -123,7 +123,12 @@ else
     } >>"$pg_data/postgresql.conf"
   fi
 
-  if ! pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; then
+  if ! su -s /bin/sh postgres -c "$pg_bin/pg_ctl -D $pg_data status" >/dev/null 2>&1; then
+    # pg_isready alone is not enough here: Termux PostgreSQL (or a stale
+    # server) can already own 127.0.0.1:5432 and answer for it.
+    if pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; then
+      die "another PostgreSQL already listens on 127.0.0.1:5432 (Termux PostgreSQL is running). In Termux run 'pg_ctl -D \$PREFIX/var/lib/postgresql stop' and rerun, or use the default ARTEX_DB_BACKEND=termux"
+    fi
     info "starting PostgreSQL ..."
     su -s /bin/sh postgres -c "exec $pg_bin/pg_ctl -D $pg_data -l /tmp/artex-pg.log -w start" >/dev/null 2>&1 || true
   fi
@@ -143,9 +148,9 @@ else
     "  END IF;" \
     "END" \
     "\$\$;" |
-    su -s /bin/sh postgres -c 'psql -q -v ON_ERROR_STOP=1' || die "could not create the PostgreSQL role"
-  if ! su -s /bin/sh postgres -c "psql -tAc \"SELECT 1 FROM pg_database WHERE datname = '${ARTEX_DB_NAME}'\"" | grep -q 1; then
-    su -s /bin/sh postgres -c "createdb -O '${ARTEX_DB_USER}' '${ARTEX_DB_NAME}'" || die "could not create the PostgreSQL database"
+    su -s /bin/sh postgres -c 'psql -h 127.0.0.1 -p 5432 -q -v ON_ERROR_STOP=1' || die "could not create the PostgreSQL role"
+  if ! su -s /bin/sh postgres -c "psql -h 127.0.0.1 -p 5432 -tAc \"SELECT 1 FROM pg_database WHERE datname = '${ARTEX_DB_NAME}'\"" | grep -q 1; then
+    su -s /bin/sh postgres -c "createdb -h 127.0.0.1 -p 5432 -O '${ARTEX_DB_USER}' '${ARTEX_DB_NAME}'" || die "could not create the PostgreSQL database"
   fi
   cat >"$ARTEX_HOME/artex.env" <<ENV
 ARTEX_DB_BACKEND=proot

@@ -99,7 +99,11 @@ setup_termux_postgres() {
   fi
   ( umask 077; printf '%s' "$pw" >"$DBPASS_FILE" )
   pw_sql="${pw//\'/\'\'}"
-  printf '%s\n' \
+  # Connect over TCP: this matches the pg_isready check above and does not
+  # depend on where the server put its Unix socket.
+  local pg_err
+  pg_err="$(mktemp)"
+  if ! printf '%s\n' \
     "DO \$\$" \
     "BEGIN" \
     "  IF EXISTS (SELECT FROM pg_roles WHERE rolname = '${DB_USER}') THEN" \
@@ -109,16 +113,20 @@ setup_termux_postgres() {
     "  END IF;" \
     "END" \
     "\$\$;" |
-    psql -q -v ON_ERROR_STOP=1 -d postgres >/dev/null 2>&1 || {
-      warn "could not create the PostgreSQL role in Termux"
-      return 1
-    }
-  if ! psql -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}'" -d postgres 2>/dev/null | grep -q 1; then
-    createdb -O "$DB_USER" "$DB_NAME" >/dev/null 2>&1 || {
-      warn "could not create the PostgreSQL database in Termux"
-      return 1
-    }
+    psql -h 127.0.0.1 -p 5432 -q -v ON_ERROR_STOP=1 -d postgres >/dev/null 2>"$pg_err"; then
+    warn "could not create the PostgreSQL role in Termux: $(tail -n 1 "$pg_err" 2>/dev/null)"
+    rm -f "$pg_err"
+    return 1
   fi
+  rm -f "$pg_err"
+  if ! psql -h 127.0.0.1 -p 5432 -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}'" -d postgres 2>/dev/null | grep -q 1; then
+    if ! createdb -h 127.0.0.1 -p 5432 -O "$DB_USER" "$DB_NAME" >/dev/null 2>"$pg_err"; then
+      warn "could not create the PostgreSQL database in Termux: $(tail -n 1 "$pg_err" 2>/dev/null)"
+      rm -f "$pg_err"
+      return 1
+    fi
+  fi
+  rm -f "$pg_err"
   ARTEX_DB_PASSWORD="$pw"
   ok "Termux PostgreSQL ready: database '${DB_NAME}', user '${DB_USER}'"
   return 0
@@ -133,6 +141,10 @@ if [ "$BACKEND" = "auto" ] || [ "$BACKEND" = "termux" ]; then
   else
     warn "Termux PostgreSQL is not usable here; using PostgreSQL inside Ubuntu instead (slower)"
     BACKEND=proot
+    # Free port 5432 so the Ubuntu PostgreSQL can start.
+    if command -v pg_ctl >/dev/null 2>&1 && [ -f "$PG_DIR/PG_VERSION" ]; then
+      pg_ctl -D "$PG_DIR" -w stop >/dev/null 2>&1 || true
+    fi
   fi
 fi
 
