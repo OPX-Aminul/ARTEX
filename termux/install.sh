@@ -5,8 +5,9 @@
 #   bash termux/install.sh
 #
 # PostgreSQL runs natively in Termux by default (fast, no proot emulation).
-# ARTEX itself runs inside an Ubuntu proot-distro. If Termux PostgreSQL cannot
-# be set up, the installer falls back to PostgreSQL inside Ubuntu.
+# You stay in the Termux shell: typing 'artex' starts ARTEX inside an Ubuntu
+# proot-distro automatically (no manual login to Ubuntu). If Termux PostgreSQL
+# cannot be set up, the installer falls back to PostgreSQL inside Ubuntu.
 set -euo pipefail
 
 info() { printf '\033[36m[*]\033[0m %s\n' "$*"; }
@@ -158,43 +159,46 @@ EOF
 chmod 644 "$CONF_DIR/artex-termux.conf"
 cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex"
 cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex-db-start"
-cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex-shell"
-chmod 755 "$PREFIX/bin/artex" "$PREFIX/bin/artex-db-start" "$PREFIX/bin/artex-shell"
+chmod 755 "$PREFIX/bin/artex" "$PREFIX/bin/artex-db-start"
+# Older versions installed an auto-login helper; remove it so Termux stays in
+# the Termux shell.
+rm -f "$PREFIX/bin/artex-shell" "$PREFIX/etc/artex-no-autologin"
 ok "launcher installed: $PREFIX/bin/artex"
 
 # ── Auto-start when Termux opens ─────────────────────────────────────────────
 # profile.d runs on each interactive Termux login shell: start Termux
-# PostgreSQL in the background and enter the Ubuntu proot automatically.
+# PostgreSQL in the background. The shell stays in Termux; typing 'artex'
+# starts ARTEX inside Ubuntu.
 mkdir -p "$PREFIX/etc/profile.d"
 cat >"$PREFIX/etc/profile.d/artex.sh" <<'EOF'
 # ARTEX auto-start (installed by termux/install.sh).
-# Starts the Termux PostgreSQL database in the background and enters Ubuntu
-# automatically on an interactive Termux login. artex-shell opens a fresh
-# Termux shell when Ubuntu exits, so 'exit' in Ubuntu returns to Termux.
-# Stay in Termux: create $PREFIX/etc/artex-no-autologin or set ARTEX_NO_AUTOLOGIN=1.
-# Remove this file to disable the auto-start.
+# Starts the Termux PostgreSQL database in the background when Termux opens.
+# You stay in the Termux shell: run 'artex' to start ARTEX.
+# Remove this file to disable the database auto-start.
 case $- in
   *i*) ;;
   *) return 0 2>/dev/null || exit 0 ;;
 esac
 if [ -d /data/data/com.termux/files/usr ] && [ -n "${PREFIX:-}" ] &&
-   [ -z "${ARTEX_IN_TERMUX_START:-}" ]; then
-  if [ -x "$PREFIX/bin/artex-db-start" ]; then
-    "$PREFIX/bin/artex-db-start" </dev/null >/dev/null 2>&1 &
-  fi
-  if [ -z "${ARTEX_NO_AUTOLOGIN:-}" ] && [ ! -f "$PREFIX/etc/artex-no-autologin" ] &&
-     command -v proot-distro >/dev/null 2>&1 &&
-     [ -x "$PREFIX/bin/artex-shell" ]; then
-    exec "$PREFIX/bin/artex-shell"
-  fi
+   [ -x "$PREFIX/bin/artex-db-start" ]; then
+  "$PREFIX/bin/artex-db-start" </dev/null >/dev/null 2>&1 &
 fi
 EOF
 chmod 644 "$PREFIX/etc/profile.d/artex.sh"
 ok "auto-start installed: $PREFIX/etc/profile.d/artex.sh"
+
+# An old auto-login line in a Termux startup file would still open Ubuntu when
+# Termux starts. Warn about it instead of editing the user's dotfiles.
+for f in "$HOME/.bashrc" "$HOME/.profile" "$HOME/.bash_profile" "$PREFIX/etc/profile.d"/*.sh; do
+  [ -f "$f" ] || continue
+  if grep -Eq '^[[:space:]]*(exec[[:space:]]+)?proot-distro[[:space:]]+login' "$f" 2>/dev/null; then
+    warn "old auto-login found in $f: comment out or remove its 'proot-distro login' line"
+  fi
+done
 echo
-echo "Close and reopen Termux (or run 'exit' if you are in Ubuntu)."
-echo "Termux now starts PostgreSQL and enters Ubuntu automatically."
-echo "Inside Ubuntu, run:"
+echo "Close and reopen Termux (or run: . $PREFIX/etc/profile.d/artex.sh)."
+echo "Termux starts PostgreSQL in the background. You stay in Termux."
+echo "Run this in Termux to start ARTEX:"
 echo "  artex"
-echo "To leave Ubuntu: type 'exit' (returns to the Termux shell)."
+echo "ARTEX runs inside Ubuntu automatically. Press Ctrl-C to stop it."
 echo "Then open http://localhost:8787 in your phone browser."

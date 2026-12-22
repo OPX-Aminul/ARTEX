@@ -277,7 +277,7 @@ fi
 
 # ── config, start script and launcher files ──────────────────────────────────
 install -m 755 "$SCRIPT_DIR/start-artex.sh" "$ARTEX_HOME/start-artex.sh"
-# The 'artex' command inside Ubuntu (used after Termux logs into Ubuntu).
+# The 'artex' command inside Ubuntu (the Termux launcher also calls start-artex.sh).
 mkdir -p /usr/local/bin
 printf '#!/bin/sh\n# Start ARTEX (installed by termux/install.sh).\nexec "%s/start-artex.sh" "$@"\n' "$ARTEX_HOME" >/usr/local/bin/artex
 chmod 755 /usr/local/bin/artex
@@ -306,7 +306,7 @@ JSON
 chmod 600 "$ARTEX_HOME/config.json"
 
 ok "ARTEX installed in ${ARTEX_HOME} (PostgreSQL backend: ${ARTEX_DB_BACKEND})"
-info "Termux starts PostgreSQL and enters Ubuntu automatically when it opens"
-info "inside Ubuntu run:  artex"
+info "Termux starts PostgreSQL in the background when it opens; you stay in Termux"
+info "in Termux run:  artex   (starts ARTEX inside Ubuntu automatically)"
 info "then open http://localhost:8787 in your phone browser"
 warn "Termux has no Docker: ARTEX runs with ARTEX_SANDBOX=off and degraded agent isolation (ARTEX_ALLOW_UNISOLATED=1). Use it only on targets you are allowed to test."

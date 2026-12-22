@@ -1,9 +1,10 @@
 #!/data/data/com.termux/files/usr/bin/sh
 # ARTEX launcher for Termux. termux/install.sh installs this file as:
-#   $PREFIX/bin/artex          start ARTEX (starts the database, enters Ubuntu, runs start-artex.sh)
+#   $PREFIX/bin/artex          start ARTEX (starts Termux PostgreSQL, runs ARTEX inside Ubuntu)
 #   $PREFIX/bin/artex-db-start start only Termux PostgreSQL (called when Termux opens)
-#   $PREFIX/bin/artex-shell    enter Ubuntu on Termux login, then reopen a Termux shell on exit
 #
+# You stay in the Termux shell: the launcher enters the Ubuntu proot only for the
+# ARTEX process. Ctrl-C stops ARTEX and returns to the Termux prompt.
 # Extra arguments are passed to the ARTEX binary (for example: artex -addr 127.0.0.1:8790).
 CONF="/data/data/com.termux/files/usr/etc/artex-termux.conf"
 # shellcheck disable=SC1090
@@ -25,30 +26,14 @@ postgres_up() { pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; }
 INSIDE_UBUNTU=0
 [ -x "$UBUNTU_ARTEX" ] && INSIDE_UBUNTU=1
 
-# Called by $PREFIX/etc/profile.d/artex.sh when Termux opens: start the
-# database quietly in the background and return.
+# Called in the background by $PREFIX/etc/profile.d/artex.sh when Termux opens:
+# start the database quietly and return.
 case "${0##*/}" in
   artex-db-start)
     if [ "$INSIDE_UBUNTU" = 0 ] && [ "$ARTEX_DB_BACKEND" = "termux" ] && ! postgres_up; then
       pg_ctl -D "$PG_DIR" -l "$PG_LOG" -w start >/dev/null 2>&1 || true
     fi
     exit 0
-    ;;
-  artex-shell)
-    # Started with exec from $PREFIX/etc/profile.d/artex.sh on Termux login.
-    # Enter Ubuntu as a child process; when Ubuntu exits, open a fresh Termux
-    # shell so that 'exit' in Ubuntu returns to Termux rather than closing it.
-    if command -v termux-wake-lock >/dev/null 2>&1; then
-      termux-wake-lock >/dev/null 2>&1 || true
-    fi
-    printf '[artex] entering Ubuntu - run "artex" to start ARTEX\n'
-    ARTEX_IN_TERMUX_START=1 proot-distro login "$ARTEX_DISTRO" || true
-    export ARTEX_IN_TERMUX_START=1
-    printf '[artex] Ubuntu closed - Termux shell\n'
-    if [ -x "$PREFIX/bin/bash" ]; then
-      exec "$PREFIX/bin/bash" -l
-    fi
-    exec "$PREFIX/bin/sh"
     ;;
 esac
 
@@ -69,5 +54,16 @@ if command -v termux-wake-lock >/dev/null 2>&1; then
   termux-wake-lock >/dev/null 2>&1 || true
 fi
 
+if ! command -v proot-distro >/dev/null 2>&1; then
+  echo "[artex] proot-distro is missing; run: pkg install -y proot-distro" >&2
+  exit 1
+fi
+
+echo "[artex] starting ARTEX ... open http://localhost:8787 in your browser (Ctrl-C stops it)"
 # No exec: after ARTEX stops, the user returns to the Termux shell.
-proot-distro login "$ARTEX_DISTRO" -- "$ARTEX_HOME/start-artex.sh" "$@"
+status=0
+proot-distro login "$ARTEX_DISTRO" -- "$ARTEX_HOME/start-artex.sh" "$@" || status=$?
+if command -v termux-wake-unlock >/dev/null 2>&1; then
+  termux-wake-unlock >/dev/null 2>&1 || true
+fi
+exit "$status"
