@@ -43,14 +43,17 @@ if ! command -v proot-distro >/dev/null 2>&1; then
   pkg install -y proot-distro || die "could not install proot-distro; run 'pkg update && pkg install proot-distro' and retry"
 fi
 
-ROOTFS="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
-if [ ! -d "$ROOTFS" ]; then
+# proot-distro v5 stores containers under containers/<name>/rootfs; older
+# versions use installed-rootfs/<name>. Accept both layouts.
+ROOTFS_LEGACY="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
+ROOTFS_NEW="$PREFIX/var/lib/proot-distro/containers/$DISTRO/rootfs"
+if [ ! -d "$ROOTFS_LEGACY" ] && [ ! -d "$ROOTFS_NEW" ]; then
   info "Ubuntu ($DISTRO) is not installed yet; installing it now (one-time download) ..."
   proot-distro install "$DISTRO"
 else
   ok "Ubuntu ($DISTRO) already installed"
 fi
-if [ -x "$ROOTFS$ARTEX_HOME/artex" ]; then
+if [ -x "$ROOTFS_LEGACY$ARTEX_HOME/artex" ] || [ -x "$ROOTFS_NEW$ARTEX_HOME/artex" ]; then
   info "existing ARTEX setup found: checking for updates (data, keys and database are kept)"
 fi
 
@@ -181,7 +184,6 @@ if [ -d /data/data/com.termux/files/usr ] && [ -n "${PREFIX:-}" ] &&
   fi
   if [ -z "${ARTEX_NO_AUTOLOGIN:-}" ] && [ ! -f "$PREFIX/etc/artex-no-autologin" ] &&
      command -v proot-distro >/dev/null 2>&1 &&
-     [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/${ARTEX_DISTRO:-ubuntu}" ] &&
      [ -x "$PREFIX/bin/artex-shell" ]; then
     exec "$PREFIX/bin/artex-shell"
   fi
