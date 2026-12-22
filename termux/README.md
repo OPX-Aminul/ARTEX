@@ -175,6 +175,12 @@ Does not work (Android/proot limits):
   `rm -f /data/data/com.termux/files/usr/etc/profile.d/artex.sh`, close Termux
   and reopen it (you get a Termux shell), then run the install command again.
   The new `artex-shell` helper reopens the Termux shell after Ubuntu exits.
+- **Ubuntu still opens automatically after deleting `profile.d/artex.sh`:**
+  another Termux startup file may still run `proot-distro login` (for example a
+  previous auto-login line in `~/.bashrc`, `~/.profile`, `~/.bash_profile`, or
+  another `$PREFIX/etc/profile.d/*.sh`). Find them with
+  `grep -rn "proot-distro" ~/.bashrc ~/.profile ~/.bash_profile $PREFIX/etc/profile.d/`
+  and comment out or remove those lines (keep a backup first).
 - **Termux does not enter Ubuntu automatically:** check that
   `$PREFIX/etc/profile.d/artex.sh` exists, that
   `$PREFIX/etc/artex-no-autologin` does not exist, and that you use bash. You
