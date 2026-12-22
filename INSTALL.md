@@ -9,6 +9,7 @@ add it later in the UI.
 | One-click script | Docker with Compose v2, or Go 1.26 and Node 22 | You want the script to choose Docker or a local build |
 | Docker Compose | Docker Engine 24+ or Docker Desktop, Compose v2, buildx | You want to see and control every step |
 | Prebuilt binary or source build | Go 1.26, Node 22, an existing PostgreSQL, Linux started as root | You cannot run Docker or want a single binary |
+| Android (Termux + proot-distro) | Termux, about 3 GB free storage | You want ARTEX on an Android phone; no Docker, agent isolation degraded |
 
 ## Requirements
 
@@ -137,6 +138,11 @@ not the console afterwards.
 - Build the binary from source: see option 4 in the same section.
 - Prebuilt GHCR images: `0.7.1` and later are published and pull anonymously; see
   [Compose stack from the prebuilt image](README.md#compose-stack-from-the-prebuilt-image).
+- Android with Termux and proot-distro: run `bash termux/install.sh` inside Termux from the
+  checkout. It installs Ubuntu through proot-distro, runs PostgreSQL natively in Termux (with a
+  PostgreSQL-in-Ubuntu fallback), installs ARTEX inside Ubuntu, and adds an `artex` launcher.
+  Docker is not available there, so ARTEX runs with `ARTEX_SANDBOX=off` and degraded agent
+  isolation; see [`termux/README.md`](termux/README.md).
 - Kubernetes: the Helm chart in [`deploy/helm/artex`](deploy/helm/artex/README.md) runs the panel,
   PostgreSQL and the sandbox runner with its Kubernetes backend: each task runs in its own pods, and
   no container runtime socket is mounted. It needs Kubernetes 1.31 or later, a CNI that enforces

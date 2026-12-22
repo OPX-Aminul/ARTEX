@@ -1,0 +1,157 @@
+#!/usr/bin/env bash
+# ARTEX installer for Android: Termux + proot-distro (Ubuntu).
+#
+# Run this inside Termux from the checkout:
+#   bash termux/install.sh
+#
+# PostgreSQL runs natively in Termux by default (fast, no proot emulation).
+# ARTEX itself runs inside an Ubuntu proot-distro. If Termux PostgreSQL cannot
+# be set up, the installer falls back to PostgreSQL inside Ubuntu.
+set -euo pipefail
+
+info() { printf '\033[36m[*]\033[0m %s\n' "$*"; }
+ok() { printf '\033[32m[+]\033[0m %s\n' "$*"; }
+warn() { printf '\033[33m[!]\033[0m %s\n' "$*"; }
+die() { printf '\033[31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
+
+REPO_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+DISTRO="${ARTEX_DISTRO:-ubuntu}"
+ARTEX_HOME="${ARTEX_HOME:-/opt/artex}"
+ARTEX_DB_BACKEND="${ARTEX_DB_BACKEND:-auto}"
+DB_USER="${ARTEX_DB_USER:-artex}"
+DB_NAME="${ARTEX_DB_NAME:-artex}"
+
+case "$ARTEX_DB_BACKEND" in
+  auto | termux | proot) ;;
+  *) die "ARTEX_DB_BACKEND must be auto, termux or proot (got '$ARTEX_DB_BACKEND')" ;;
+esac
+case "$DB_USER" in '' | *[!a-z0-9_]*) die "ARTEX_DB_USER must match [a-z0-9_]+ (got '$DB_USER')" ;; esac
+case "$DB_NAME" in '' | *[!a-z0-9_]*) die "ARTEX_DB_NAME must match [a-z0-9_]+ (got '$DB_NAME')" ;; esac
+
+if [ ! -d /data/data/com.termux/files/usr ]; then
+  die "this installer runs in Termux on Android. On a normal Linux host use ./install.sh or ./start.sh instead."
+fi
+export PREFIX="${PREFIX:-/data/data/com.termux/files/usr}"
+CONF_DIR="$PREFIX/etc"
+DBPASS_FILE="$CONF_DIR/artex-dbpass"
+PG_DIR="$PREFIX/var/lib/postgresql"
+PG_LOG="$PREFIX/tmp/artex-postgres.log"
+
+if ! command -v proot-distro >/dev/null 2>&1; then
+  info "installing proot-distro ..."
+  pkg update >/dev/null 2>&1 || true
+  pkg install -y proot-distro || die "could not install proot-distro; run 'pkg update && pkg install proot-distro' and retry"
+fi
+
+ROOTFS="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
+if [ ! -d "$ROOTFS" ]; then
+  info "installing Ubuntu ($DISTRO) with proot-distro (one-time download) ..."
+  proot-distro install "$DISTRO"
+fi
+
+# ── PostgreSQL natively in Termux (outside proot: fast and reliable) ─────────
+termux_postgres_up() { pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; }
+
+setup_termux_postgres() {
+  if ! command -v pg_ctl >/dev/null 2>&1; then
+    info "installing Termux PostgreSQL ..."
+    pkg install -y postgresql || return 1
+  fi
+  mkdir -p "$CONF_DIR" "$PREFIX/tmp"
+  if [ ! -f "$PG_DIR/PG_VERSION" ]; then
+    info "initialising Termux PostgreSQL (one time) ..."
+    mkdir -p "$PG_DIR"
+    initdb "$PG_DIR" >/dev/null 2>&1 || {
+      warn "Termux PostgreSQL initdb failed"
+      return 1
+    }
+  fi
+  if ! grep -q '^dynamic_shared_memory_type' "$PG_DIR/postgresql.conf" 2>/dev/null; then
+    echo "dynamic_shared_memory_type = mmap" >>"$PG_DIR/postgresql.conf"
+  fi
+  if ! termux_postgres_up; then
+    info "starting Termux PostgreSQL ..."
+    pg_ctl -D "$PG_DIR" -l "$PG_LOG" -w start >/dev/null 2>&1 || {
+      warn "Termux PostgreSQL did not start (see $PG_LOG)"
+      return 1
+    }
+  fi
+  local i
+  for i in $(seq 1 15); do termux_postgres_up && break; sleep 1; done
+  termux_postgres_up || return 1
+
+  local pw pw_sql
+  if [ -n "${ARTEX_DB_PASSWORD:-}" ]; then
+    pw="$ARTEX_DB_PASSWORD"
+  elif [ -f "$DBPASS_FILE" ]; then
+    pw="$(cat "$DBPASS_FILE")"
+  else
+    pw="$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+  fi
+  ( umask 077; printf '%s' "$pw" >"$DBPASS_FILE" )
+  pw_sql="${pw//\'/\'\'}"
+  printf '%s\n' \
+    "DO \$\$" \
+    "BEGIN" \
+    "  IF EXISTS (SELECT FROM pg_roles WHERE rolname = '${DB_USER}') THEN" \
+    "    ALTER ROLE ${DB_USER} WITH LOGIN PASSWORD '${pw_sql}';" \
+    "  ELSE" \
+    "    CREATE ROLE ${DB_USER} WITH LOGIN PASSWORD '${pw_sql}';" \
+    "  END IF;" \
+    "END" \
+    "\$\$;" |
+    psql -q -v ON_ERROR_STOP=1 -d postgres >/dev/null 2>&1 || {
+      warn "could not create the PostgreSQL role in Termux"
+      return 1
+    }
+  if ! psql -tAc "SELECT 1 FROM pg_database WHERE datname = '${DB_NAME}'" -d postgres 2>/dev/null | grep -q 1; then
+    createdb -O "$DB_USER" "$DB_NAME" >/dev/null 2>&1 || {
+      warn "could not create the PostgreSQL database in Termux"
+      return 1
+    }
+  fi
+  ARTEX_DB_PASSWORD="$pw"
+  ok "Termux PostgreSQL ready: database '${DB_NAME}', user '${DB_USER}'"
+  return 0
+}
+
+BACKEND="$ARTEX_DB_BACKEND"
+if [ "$BACKEND" = "auto" ] || [ "$BACKEND" = "termux" ]; then
+  if setup_termux_postgres; then
+    BACKEND=termux
+  elif [ "$BACKEND" = "termux" ]; then
+    die "Termux PostgreSQL setup failed; check $PG_LOG, or run again with ARTEX_DB_BACKEND=proot"
+  else
+    warn "Termux PostgreSQL is not usable here; using PostgreSQL inside Ubuntu instead (slower)"
+    BACKEND=proot
+  fi
+fi
+
+# ── ARTEX inside the Ubuntu proot ────────────────────────────────────────────
+info "setting up ARTEX inside the Ubuntu proot ..."
+proot-distro login "$DISTRO" --bind "$REPO_DIR:/mnt" -- \
+  env ARTEX_HOME="$ARTEX_HOME" \
+  ARTEX_DB_BACKEND="$BACKEND" \
+  ARTEX_DB_USER="$DB_USER" \
+  ARTEX_DB_NAME="$DB_NAME" \
+  ARTEX_DB_PASSWORD="${ARTEX_DB_PASSWORD:-}" \
+  ARTEX_FROM_SOURCE="${ARTEX_FROM_SOURCE:-0}" \
+  ARTEX_REPO="${ARTEX_REPO:-BaaRai/ARTEX}" \
+  ARTEX_EXTRA_TOOLS="${ARTEX_EXTRA_TOOLS:-1}" \
+  bash /mnt/termux/setup-ubuntu.sh
+
+# ── Termux launcher ──────────────────────────────────────────────────────────
+mkdir -p "$CONF_DIR" "$PREFIX/bin"
+cat >"$CONF_DIR/artex-termux.conf" <<EOF
+ARTEX_DISTRO='$DISTRO'
+ARTEX_HOME='$ARTEX_HOME'
+ARTEX_DB_BACKEND='$BACKEND'
+EOF
+chmod 644 "$CONF_DIR/artex-termux.conf"
+cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex"
+chmod 755 "$PREFIX/bin/artex"
+ok "launcher installed: $PREFIX/bin/artex"
+echo
+echo "Start ARTEX from Termux with:"
+echo "  artex"
+echo "Then open http://localhost:8787 in your phone browser."

@@ -3,6 +3,11 @@
 set -euo pipefail
 cd "$(cd "$(dirname "$0")" && pwd)"
 
+# Android/Termux has no Docker or systemd: use the proot-distro (Ubuntu) installer.
+if [ -d /data/data/com.termux/files/usr ] && [ "${PREFIX:-}" = /data/data/com.termux/files/usr ]; then
+  exec bash ./termux/install.sh "$@"
+fi
+
 info(){ printf '\033[36m[*]\033[0m %s\n' "$*"; }
 ok(){   printf '\033[32m[+]\033[0m %s\n' "$*"; }
 warn(){ printf '\033[33m[!]\033[0m %s\n' "$*"; }
