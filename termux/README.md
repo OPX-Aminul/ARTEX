@@ -2,43 +2,76 @@
 
 ARTEX cannot use Docker on a phone. This installer runs ARTEX inside an Ubuntu
 proot-distro and runs **PostgreSQL natively in Termux** (outside proot) for
-speed and reliability. The console listens on `127.0.0.1:8787` and opens in the
-phone browser.
+speed and reliability. When Termux opens, it starts the database in the
+background and enters Ubuntu automatically. The console listens on
+`127.0.0.1:8787` and opens in the phone browser.
 
 ## Requirements
 
 - Termux from F-Droid or GitHub (the Play Store build is deprecated).
 - An arm64 (aarch64) Android device with about 3 GB of free storage.
-- The ARTEX checkout inside Termux, for example:
+- `git` in Termux (the command below installs it when it is missing).
 
-  ```bash
-  pkg install -y git
-  git clone https://github.com/OPX-Aminul/ARTEX.git
-  cd ARTEX
-  ```
+## Install
 
-## Install and start
+Run this one command inside Termux (not inside Ubuntu):
 
 ```bash
-bash termux/install.sh    # run inside Termux
-artex                     # start ARTEX (after the install)
+(command -v git >/dev/null || (pkg update -y && pkg install -y git)) && (git clone --depth 1 -b freebuff/707f12650250ab8efb09ccdc https://github.com/OPX-Aminul/ARTEX.git ~/ARTEX 2>/dev/null || git -C ~/ARTEX pull --ff-only) && bash ~/ARTEX/termux/install.sh
 ```
 
-Then open <http://localhost:8787> in the phone browser.
+The command:
 
-- `artex` (in Termux) starts Termux PostgreSQL if it is stopped, takes a wake
-  lock so Android does not freeze ARTEX when the screen is off, and enters the
-  Ubuntu proot.
-- Stop: press `Ctrl-C` in the Termux session that runs `artex`. Termux
-  PostgreSQL stays up; stop it with
-  `pg_ctl -D $PREFIX/var/lib/postgresql stop` if you want the RAM back.
-- Update: `git pull` in the checkout, then run `bash termux/install.sh` again.
-  The database, the password and `/opt/artex/keys` are kept.
-- Run straight inside Ubuntu (Termux PostgreSQL must already run):
+- clones or updates the installer checkout in `~/ARTEX`;
+- installs `proot-distro` and Ubuntu (`ubuntu`) only when they are missing;
+- checks for an existing setup and updates only what is needed (see **Update**);
+- installs Termux PostgreSQL if it is missing and creates the `artex` role and
+  database when they do not exist, or keeps the existing password;
+- installs ARTEX and the tools inside Ubuntu;
+- adds the `artex` command inside Ubuntu, the Termux launcher and the auto-start
+  hook.
 
-  ```bash
-  proot-distro login ubuntu -- /opt/artex/start-artex.sh
-  ```
+Then **close and reopen Termux**. On every new Termux session:
+
+1. Termux PostgreSQL starts in the background.
+2. Termux enters Ubuntu automatically.
+3. In Ubuntu, run `artex`. ARTEX starts and listens on `127.0.0.1:8787`.
+
+Open <http://localhost:8787> in the phone browser.
+
+- `artex` from the Termux shell (after `exit` leaves Ubuntu) also works: it
+  starts Termux PostgreSQL, takes a wake lock and enters Ubuntu to run ARTEX
+  directly. Extra flags pass through (for example
+  `artex -addr 127.0.0.1:8790`).
+- Stay in the Termux shell on the next login:
+  `touch $PREFIX/etc/artex-no-autologin`. The database still starts. Remove the
+  file to turn Ubuntu auto-login back on. Set `ARTEX_NO_AUTOLOGIN=1` for one
+  session only.
+- Disable the auto-start completely: `rm $PREFIX/etc/profile.d/artex.sh`.
+- Stop ARTEX: press `Ctrl-C` in the session that runs `artex`. Termux PostgreSQL
+  stays up; stop it with `pg_ctl -D $PREFIX/var/lib/postgresql stop` if you want
+  the RAM back.
+
+## Update
+
+Run the same install command again (from Termux). It pulls the latest installer
+from `~/ARTEX`, then:
+
+- installs Ubuntu only if the rootfs is missing;
+- installs Ubuntu packages only if packages from the list are missing;
+- downloads the prebuilt ARTEX release only when the latest release tag differs
+  from the installed one (stored in `/opt/artex/.artex-release`);
+- always refreshes `start-artex.sh`, `/usr/local/bin/artex`, `$PREFIX/bin/artex`,
+  `$PREFIX/bin/artex-db-start`, `$PREFIX/etc/profile.d/artex.sh` and the Termux
+  config.
+
+Data (`/opt/artex/data`), keys (`/opt/artex/keys`), `config.json`,
+`artex.env`, `.dbpass` and the PostgreSQL data are never overwritten. If the
+download check fails while ARTEX is already installed, the installer keeps the
+installed binary.
+
+If `git -C ~/ARTEX pull --ff-only` fails because you edited files in `~/ARTEX`,
+remove that checkout (`rm -rf ~/ARTEX`) and run the command again.
 
 ## PostgreSQL: where it runs
 
@@ -52,11 +85,11 @@ to it over `127.0.0.1:5432`.
 | --- | --- |
 | `auto` (default) | Try Termux PostgreSQL first; if that fails, use PostgreSQL inside Ubuntu. |
 | `termux` | Use Termux PostgreSQL only; stop with an error if it fails. |
-| `proot` | Use the Ubuntu `postgresql` package inside the proot (slower). The installer initialises the cluster as the `postgres` user with `dynamic_shared_memory_type = mmap` and starts it with `pg_ctl`, not `service`/`systemctl`. |
+| `proot` | Use the Ubuntu `postgresql` package inside the proot (slower). The installer initialises the cluster as the `postgres` user with `dynamic_shared_memory_type = mmap` and starts it with `pg_ctl`, not `service`/`systemctl`. In this mode Ubuntu PostgreSQL starts when `artex` runs inside Ubuntu. |
 
 ## Options
 
-Set these before `bash termux/install.sh`:
+Set these before `bash ~/ARTEX/termux/install.sh`:
 
 | Variable | Default | Effect |
 | --- | --- | --- |
@@ -71,12 +104,18 @@ Set these before `bash termux/install.sh`:
 
 ## Files and commands
 
-- Termux: `$PREFIX/bin/artex` (launcher), `$PREFIX/etc/artex-termux.conf`,
-  `$PREFIX/etc/artex-dbpass` (mode 0600), Termux PostgreSQL data in
-  `$PREFIX/var/lib/postgresql`, log in `$PREFIX/tmp/artex-postgres.log`.
+- Termux:
+  - `$PREFIX/bin/artex` — launcher from a Termux shell;
+  - `$PREFIX/bin/artex-db-start` — starts only Termux PostgreSQL;
+  - `$PREFIX/etc/profile.d/artex.sh` — auto-start on interactive Termux login;
+  - `$PREFIX/etc/artex-termux.conf`, `$PREFIX/etc/artex-dbpass` (mode 0600),
+    `$PREFIX/etc/artex-no-autologin` (optional flag file);
+  - Termux PostgreSQL data in `$PREFIX/var/lib/postgresql`, log in
+    `$PREFIX/tmp/artex-postgres.log`.
 - Ubuntu: `/opt/artex/artex`, `/opt/artex/config.json` (mode 0600),
-  `/opt/artex/artex.env`, `/opt/artex/keys/`, `/opt/artex/data/`,
-  `/opt/artex/start-artex.sh`. Log in `/tmp/artex-pg.log` for the Ubuntu
+  `/opt/artex/artex.env`, `/opt/artex/.artex-release`, `/opt/artex/keys/`,
+  `/opt/artex/data/`, `/opt/artex/start-artex.sh`,
+  `/usr/local/bin/artex`. Log in `/tmp/artex-pg.log` for the Ubuntu
   PostgreSQL backend.
 - CLI tools installed inside Ubuntu for agent tasks: `nmap`, `ffuf`, `curl`,
   `wget` (via curl), `git`, `dnsutils` (`dig`), `ping`, `jq`, `nc`, `python3`
@@ -112,7 +151,9 @@ Does not work (Android/proot limits):
 - Keep the **default prebuilt install**; `ARTEX_FROM_SOURCE=1` is only for
   testing the checkout.
 - Keep **PostgreSQL in Termux**. Do not put database files on `/sdcard`.
-- Run `artex` from Termux (it holds `termux-wake-lock`) for long tasks.
+- Run `artex` inside Ubuntu (the session that opened automatically) for long
+  tasks: Termux holds `termux-wake-lock` so Android does not freeze it when the
+  screen is off.
 - Android kills extra child processes on some devices. If long tasks get killed,
   allow Termux in battery settings, and on Android 12+ disable the phantom
   process killer as described in the Termux docs (Developer options → "Disable
@@ -125,6 +166,12 @@ Does not work (Android/proot limits):
 
 ## Troubleshooting
 
+- **Termux does not enter Ubuntu automatically:** check that
+  `$PREFIX/etc/profile.d/artex.sh` exists, that
+  `$PREFIX/etc/artex-no-autologin` does not exist, and that you use bash. You
+  can always run `proot-distro login ubuntu` by hand.
+- **`artex: command not found` inside Ubuntu:** rerun the install command; it
+  recreates `/usr/local/bin/artex`.
 - **Termux PostgreSQL does not start:** read `$PREFIX/tmp/artex-postgres.log`.
   `initdb` can hang on some PostgreSQL 17 builds; if that happens, run
   `pkg upgrade` and try again, or install with `ARTEX_DB_BACKEND=proot`.
@@ -136,4 +183,4 @@ Does not work (Android/proot limits):
 - **Port 8787 is busy:** run `artex -addr 127.0.0.1:8790` (flags pass through to
   the ARTEX binary).
 - **An agent needs another tool:** install it inside Ubuntu, for example
-  `proot-distro login ubuntu` then `apt-get install -y sqlmap`.
+  `apt-get install -y sqlmap`.

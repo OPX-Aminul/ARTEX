@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Starts ARTEX inside the proot-distro Ubuntu rootfs. The 'artex' launcher in
-# Termux calls this script.
+# Starts ARTEX inside the proot-distro Ubuntu rootfs. The 'artex' command in
+# Ubuntu (/usr/local/bin/artex) and the 'artex' launcher in Termux call this script.
 set -euo pipefail
 
 APP_DIR="$(cd "$(dirname "$0")" && pwd)"
@@ -43,7 +43,7 @@ if ! pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; then
   if ! wait_for_postgres 20; then
     if [ "$ARTEX_DB_BACKEND" = "termux" ]; then
       echo "[artex] Termux PostgreSQL is not answering on 127.0.0.1:5432." >&2
-      echo "[artex] Start ARTEX with the 'artex' launcher in Termux, which starts it." >&2
+      echo "[artex] Reopen Termux (it starts the database), then run artex again." >&2
     else
       echo "[artex] PostgreSQL is not answering on 127.0.0.1:5432; see /tmp/artex-pg.log" >&2
     fi

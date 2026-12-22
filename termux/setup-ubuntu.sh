@@ -31,6 +31,7 @@ ARTEX_DB_USER="${ARTEX_DB_USER:-artex}"
 ARTEX_DB_NAME="${ARTEX_DB_NAME:-artex}"
 ARTEX_DB_PASSWORD="${ARTEX_DB_PASSWORD:-}"
 ARTEX_BUILD_DIR="${ARTEX_BUILD_DIR:-/root/artex-src}"
+VERSION_FILE="$ARTEX_HOME/.artex-release"
 
 [ "$(id -u)" = "0" ] || die "run this script as root inside the proot-distro Ubuntu (normally started by termux/install.sh)"
 [ "$ARTEX_DB_BACKEND" = "termux" ] || [ "$ARTEX_DB_BACKEND" = "proot" ] || die "ARTEX_DB_BACKEND must be termux or proot"
@@ -59,10 +60,19 @@ if [ "$ARTEX_DB_BACKEND" = "proot" ]; then
   mkdir -p /etc/postgresql-common
   printf 'create_main_cluster = false\n' >/etc/postgresql-common/createcluster.conf
 fi
-info "installing Ubuntu packages (PostgreSQL client, nmap, python3, ...) ..."
-apt-get update -y
-apt-get install -y --no-install-recommends "${pkgs[@]}"
-if [ "$ARTEX_EXTRA_TOOLS" = "1" ]; then
+pkg_installed() { dpkg -s "$1" 2>/dev/null | grep -q '^Status: install ok installed'; }
+missing=()
+for p in "${pkgs[@]}"; do
+  pkg_installed "$p" || missing+=("$p")
+done
+if [ "${#missing[@]}" -gt 0 ]; then
+  info "installing missing Ubuntu packages: ${missing[*]} ..."
+  apt-get update -y
+  apt-get install -y --no-install-recommends "${missing[@]}"
+else
+  ok "Ubuntu packages already installed"
+fi
+if [ "$ARTEX_EXTRA_TOOLS" = "1" ] && ! pkg_installed ffuf; then
   apt-get install -y --no-install-recommends ffuf >/dev/null 2>&1 || warn "optional package 'ffuf' is not available in this Ubuntu release"
 fi
 
@@ -147,10 +157,15 @@ fi
 
 # ── ARTEX binary ─────────────────────────────────────────────────────────────
 install_prebuilt() {
-  local api tag ver url tmp pkgdir
+  local api tag ver url tmp pkgdir current
   api="$(curl -fsSL "https://api.github.com/repos/${ARTEX_REPO}/releases/latest" 2>/dev/null)" || return 1
   tag="$(printf '%s' "$api" | grep -m1 '"tag_name"' | sed -E 's/.*"tag_name"[[:space:]]*:[[:space:]]*"([^"]+)".*/\1/')"
   [ -n "$tag" ] || return 1
+  current="$(cat "$VERSION_FILE" 2>/dev/null || true)"
+  if [ "$current" = "$tag" ] && [ -x "$ARTEX_HOME/artex" ] && [ -f "$ARTEX_HOME/start.sh" ]; then
+    ok "ARTEX ${tag} is already installed (no update needed)"
+    return 0
+  fi
   ver="${tag#v}"
   url="https://github.com/${ARTEX_REPO}/releases/download/${tag}/artex-${ver}-linux-${GOARCH}.zip"
   tmp="$(mktemp -d)"
@@ -169,10 +184,18 @@ install_prebuilt() {
     return 1
   fi
   mkdir -p "$ARTEX_HOME"
+  # Never overwrite user data, keys, config, or database settings.
+  rm -rf "$pkgdir/data" "$pkgdir/keys" "$pkgdir/config.json" "$pkgdir/artex.env" \
+    "$pkgdir/.dbpass" "$pkgdir/.artex-release" "$pkgdir/start-artex.sh"
   cp -a "$pkgdir/." "$ARTEX_HOME/"
   rm -rf "$tmp"
   chmod 755 "$ARTEX_HOME/artex" "$ARTEX_HOME/start.sh" 2>/dev/null || true
-  ok "prebuilt ARTEX ${tag} installed in ${ARTEX_HOME}"
+  printf '%s\n' "$tag" >"$VERSION_FILE"
+  if [ -n "$current" ] && [ "$current" != "$tag" ]; then
+    ok "ARTEX updated: ${current} -> ${tag}"
+  else
+    ok "prebuilt ARTEX ${tag} installed in ${ARTEX_HOME}"
+  fi
 }
 
 ensure_go() {
@@ -232,6 +255,7 @@ build_from_source() {
   rm -rf "$ARTEX_HOME/wordlists/seclists" "$ARTEX_HOME/wordlists/upstream" "$ARTEX_HOME/wordlists/.cache"
   cp -a start.sh config.example.json "$ARTEX_HOME/" 2>/dev/null || true
   chmod 755 "$ARTEX_HOME/artex" "$ARTEX_HOME/start.sh"
+  rm -f "$VERSION_FILE"
   cd /
   ok "ARTEX built from source (${ARTEX_BUILD_DIR})"
 }
@@ -242,6 +266,9 @@ if [ "$ARTEX_FROM_SOURCE" = "1" ]; then
   installed=1
 elif install_prebuilt; then
   installed=1
+elif [ -x "$ARTEX_HOME/artex" ]; then
+  warn "could not check or download the latest release; keeping the installed ARTEX"
+  installed=1
 fi
 if [ "$installed" = "0" ]; then
   warn "prebuilt download failed; building from source instead"
@@ -250,6 +277,10 @@ fi
 
 # ── config, start script and launcher files ──────────────────────────────────
 install -m 755 "$SCRIPT_DIR/start-artex.sh" "$ARTEX_HOME/start-artex.sh"
+# The 'artex' command inside Ubuntu (used after Termux logs into Ubuntu).
+mkdir -p /usr/local/bin
+printf '#!/bin/sh\n# Start ARTEX (installed by termux/install.sh).\nexec "%s/start-artex.sh" "$@"\n' "$ARTEX_HOME" >/usr/local/bin/artex
+chmod 755 /usr/local/bin/artex
 
 json_str() {
   local s="$1"
@@ -275,6 +306,7 @@ JSON
 chmod 600 "$ARTEX_HOME/config.json"
 
 ok "ARTEX installed in ${ARTEX_HOME} (PostgreSQL backend: ${ARTEX_DB_BACKEND})"
-info "start from Termux with:  artex"
+info "Termux starts PostgreSQL and enters Ubuntu automatically when it opens"
+info "inside Ubuntu run:  artex"
 info "then open http://localhost:8787 in your phone browser"
 warn "Termux has no Docker: ARTEX runs with ARTEX_SANDBOX=off and degraded agent isolation (ARTEX_ALLOW_UNISOLATED=1). Use it only on targets you are allowed to test."

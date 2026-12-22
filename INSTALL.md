@@ -139,10 +139,12 @@ not the console afterwards.
 - Prebuilt GHCR images: `0.7.1` and later are published and pull anonymously; see
   [Compose stack from the prebuilt image](README.md#compose-stack-from-the-prebuilt-image).
 - Android with Termux and proot-distro: run `bash termux/install.sh` inside Termux from the
-  checkout. It installs Ubuntu through proot-distro, runs PostgreSQL natively in Termux (with a
-  PostgreSQL-in-Ubuntu fallback), installs ARTEX inside Ubuntu, and adds an `artex` launcher.
-  Docker is not available there, so ARTEX runs with `ARTEX_SANDBOX=off` and degraded agent
-  isolation; see [`termux/README.md`](termux/README.md).
+  checkout, or use the one-command install in [`termux/README.md`](termux/README.md). Re-running
+  it updates an existing setup and keeps data, keys and the database. It installs Ubuntu through
+  proot-distro only when it is missing, runs PostgreSQL natively in Termux (with a
+  PostgreSQL-in-Ubuntu fallback), adds an `artex` command inside Ubuntu, and starts the database
+  and enters Ubuntu automatically when Termux opens. Docker is not available there, so ARTEX runs
+  with `ARTEX_SANDBOX=off` and degraded agent isolation; see [`termux/README.md`](termux/README.md).
 - Kubernetes: the Helm chart in [`deploy/helm/artex`](deploy/helm/artex/README.md) runs the panel,
   PostgreSQL and the sandbox runner with its Kubernetes backend: each task runs in its own pods, and
   no container runtime socket is mounted. It needs Kubernetes 1.31 or later, a CNI that enforces

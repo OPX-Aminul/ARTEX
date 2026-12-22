@@ -1,9 +1,9 @@
 #!/data/data/com.termux/files/usr/bin/sh
-# ARTEX launcher for Termux. Installed as $PREFIX/bin/artex by termux/install.sh.
+# ARTEX launcher for Termux. termux/install.sh installs this file as:
+#   $PREFIX/bin/artex          start ARTEX (starts the database, enters Ubuntu, runs start-artex.sh)
+#   $PREFIX/bin/artex-db-start start only Termux PostgreSQL (called when Termux opens)
 #
-# Starts Termux PostgreSQL when the database runs in Termux, then enters the
-# Ubuntu proot-distro and runs /opt/artex/start-artex.sh. Extra arguments are
-# passed to the ARTEX binary (for example: artex -addr 127.0.0.1:8790).
+# Extra arguments are passed to the ARTEX binary (for example: artex -addr 127.0.0.1:8790).
 CONF="/data/data/com.termux/files/usr/etc/artex-termux.conf"
 # shellcheck disable=SC1090
 [ -r "$CONF" ] && . "$CONF"
@@ -15,14 +15,25 @@ PREFIX="/data/data/com.termux/files/usr"
 PG_DIR="$PREFIX/var/lib/postgresql"
 PG_LOG="$PREFIX/tmp/artex-postgres.log"
 
-if [ "$ARTEX_DB_BACKEND" = "termux" ]; then
-  if ! pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; then
-    echo "[artex] starting Termux PostgreSQL ..."
-    pg_ctl -D "$PG_DIR" -l "$PG_LOG" -w start >/dev/null 2>&1 || {
-      echo "[artex] PostgreSQL did not start; see $PG_LOG" >&2
-      exit 1
-    }
-  fi
+postgres_up() { pg_isready -q -h 127.0.0.1 -p 5432 2>/dev/null; }
+
+# Called by $PREFIX/etc/profile.d/artex.sh when Termux opens: start the
+# database quietly in the background and return.
+case "${0##*/}" in
+  artex-db-start)
+    if [ "$ARTEX_DB_BACKEND" = "termux" ] && ! postgres_up; then
+      pg_ctl -D "$PG_DIR" -l "$PG_LOG" -w start >/dev/null 2>&1 || true
+    fi
+    exit 0
+    ;;
+esac
+
+if [ "$ARTEX_DB_BACKEND" = "termux" ] && ! postgres_up; then
+  echo "[artex] starting Termux PostgreSQL ..."
+  pg_ctl -D "$PG_DIR" -l "$PG_LOG" -w start >/dev/null 2>&1 || {
+    echo "[artex] PostgreSQL did not start; see $PG_LOG" >&2
+    exit 1
+  }
 fi
 
 # Keep Android from freezing the process when the screen turns off.

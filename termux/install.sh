@@ -45,8 +45,13 @@ fi
 
 ROOTFS="$PREFIX/var/lib/proot-distro/installed-rootfs/$DISTRO"
 if [ ! -d "$ROOTFS" ]; then
-  info "installing Ubuntu ($DISTRO) with proot-distro (one-time download) ..."
+  info "Ubuntu ($DISTRO) is not installed yet; installing it now (one-time download) ..."
   proot-distro install "$DISTRO"
+else
+  ok "Ubuntu ($DISTRO) already installed"
+fi
+if [ -x "$ROOTFS$ARTEX_HOME/artex" ]; then
+  info "existing ARTEX setup found: checking for updates (data, keys and database are kept)"
 fi
 
 # ── PostgreSQL natively in Termux (outside proot: fast and reliable) ─────────
@@ -149,9 +154,46 @@ ARTEX_DB_BACKEND='$BACKEND'
 EOF
 chmod 644 "$CONF_DIR/artex-termux.conf"
 cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex"
-chmod 755 "$PREFIX/bin/artex"
+cp "$REPO_DIR/termux/launcher.sh" "$PREFIX/bin/artex-db-start"
+chmod 755 "$PREFIX/bin/artex" "$PREFIX/bin/artex-db-start"
 ok "launcher installed: $PREFIX/bin/artex"
+
+# ── Auto-start when Termux opens ─────────────────────────────────────────────
+# profile.d runs on each interactive Termux login shell: start Termux
+# PostgreSQL in the background and enter the Ubuntu proot automatically.
+mkdir -p "$PREFIX/etc/profile.d"
+cat >"$PREFIX/etc/profile.d/artex.sh" <<'EOF'
+# ARTEX auto-start (installed by termux/install.sh).
+# Starts the Termux PostgreSQL database in the background and enters Ubuntu
+# automatically on an interactive Termux login.
+# Stay in Termux: create $PREFIX/etc/artex-no-autologin or set ARTEX_NO_AUTOLOGIN=1.
+# Remove this file to disable the auto-start.
+case $- in
+  *i*) ;;
+  *) return 0 2>/dev/null || exit 0 ;;
+esac
+if [ -d /data/data/com.termux/files/usr ] && [ -n "${PREFIX:-}" ] &&
+   [ -z "${ARTEX_IN_TERMUX_START:-}" ]; then
+  ARTEX_IN_TERMUX_START=1
+  if [ -x "$PREFIX/bin/artex-db-start" ]; then
+    "$PREFIX/bin/artex-db-start" </dev/null >/dev/null 2>&1 &
+  fi
+  if [ -z "${ARTEX_NO_AUTOLOGIN:-}" ] && [ ! -f "$PREFIX/etc/artex-no-autologin" ] &&
+     command -v proot-distro >/dev/null 2>&1 &&
+     [ -d "$PREFIX/var/lib/proot-distro/installed-rootfs/${ARTEX_DISTRO:-ubuntu}" ]; then
+    if command -v termux-wake-lock >/dev/null 2>&1; then
+      termux-wake-lock >/dev/null 2>&1 || true
+    fi
+    printf '[artex] entering Ubuntu - run "artex" to start ARTEX\n'
+    ARTEX_IN_TERMUX_START=1 proot-distro login "${ARTEX_DISTRO:-ubuntu}"
+  fi
+fi
+EOF
+chmod 644 "$PREFIX/etc/profile.d/artex.sh"
+ok "auto-start installed: $PREFIX/etc/profile.d/artex.sh"
 echo
-echo "Start ARTEX from Termux with:"
+echo "Close and reopen Termux (or run 'exit' if you are in Ubuntu)."
+echo "Termux now starts PostgreSQL and enters Ubuntu automatically."
+echo "Inside Ubuntu, run:"
 echo "  artex"
 echo "Then open http://localhost:8787 in your phone browser."
